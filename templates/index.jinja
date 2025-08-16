@@ -1,0 +1,108 @@
+<html lang="en">
+<head>
+  <title>TLDW</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8">
+  <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}" type="application/json" />
+  <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='favicon.png') }}" />
+  <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.5/dist/htmx.min.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <h1>TLDW: YouTube Summarizer</h1>
+  <form hx-post="/summarize" hx-target="#summary" hx-indicator="#progress-container" hx-swap="innerHTML">
+    <input type="text" name="youtube_link" placeholder="Enter YouTube Link" required>
+    <label for="style">Choose a style:</label>
+    <select id="style" name="additional_prompt" required>
+      <option
+        value="Provide a detailed, structured explanation of the video's content. Use clear section headings, define jargon, explain concepts step-by-step with examples, and end with a short conclusion. Keep it comprehensive yet readable.">
+        Detailed explanation
+      </option>
+      <option
+        value="Summarize this movie or TV show video. Include: premise/plot (note spoilers), key characters & arcs, themes, standout scenes, stylistic notes (cinematography/score), and overall takeaway. Avoid minute-by-minute recap.">
+        Summarizing a movie or TV show
+      </option>
+      <option
+        value="Write an academic, university-level summary. Define key terms, outline arguments, assumptions, evidence, and counterpoints. Use precise language.">
+        Academic summarization (university level)
+      </option>
+      <option
+        value="Explain at a middle school level. Use short sentences, simple vocabulary, helpful analogies, bulleted steps, and finish with a 3-line conclusion.">
+        Simple explanation (school level)
+      </option>
+    </select>
+    <button type="submit">Summarize</button>
+  </form>
+
+  <div id="progress-container" class="htmx-indicator">
+    <img width="80" height="80" src="{{ url_for('static', filename='spin.gif') }}" />
+    <div id="timer">Generating... (0s)</div>
+  </div>
+
+  <div id="summary">
+  </div>
+  <script>
+    let timerInterval;
+    let seconds = 0;
+
+    htmx.on("htmx:beforeRequest", function (evt) {
+      const summaryEl = document.getElementById("summary");
+      if (summaryEl) {
+        summaryEl.innerHTML = "";
+      }
+      seconds = 0;
+      const timerElement = document.getElementById("timer");
+      clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        seconds++;
+        if (timerElement) {
+          timerElement.textContent = `Generating... (${seconds}s)`;
+        }
+      }, 1000);
+    });
+
+    htmx.on("htmx:afterRequest", function (evt) {
+      clearInterval(timerInterval);
+    });
+
+    async function downloadSummary() {
+      const summaryElement = document.getElementById('summary-content');
+      if (!summaryElement) {
+        alert('No summary to download');
+        return;
+      }
+      const markdown = summaryElement.innerText || summaryElement.textContent;
+      const heading = "TLDW Summary";
+      try {
+        const resp = await fetch('/download_pdf', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ markdown, heading })
+        });
+
+        if (!resp.ok) {
+          const j = await resp.json().catch(() => null);
+          const msg = j && j.error ? j.error : `Server returned ${resp.status}`;
+          alert('Could not create PDF: ' + msg);
+          return;
+        }
+
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `TLDW-summary-${parseInt(Date.now())}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        console.error(err);
+        alert('Failed to download PDF: ' + err.message);
+      }
+    }
+  </script>
+</body>
+</html>
